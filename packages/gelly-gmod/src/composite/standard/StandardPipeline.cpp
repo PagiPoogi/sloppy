@@ -406,12 +406,13 @@ bool StandardPipeline::CaptureSSRDepth() {
 		return false;
 	}
 	D3DSURFACE_DESC depthDesc{}, colorDesc{};
-	if (FAILED(candidate->GetLevelDesc(0, &depthDesc)) ||
-		FAILED(backBuffer->GetLevelDesc(0, &colorDesc)) ||
-		depthDesc.Format != D3DFMT_R32F ||
-		depthDesc.Width != colorDesc.Width || depthDesc.Height != colorDesc.Height) {
-		return false;
+	if (FAILED(candidate->GetLevelDesc(0, &depthDesc)) || FAILED(backBuffer->GetLevelDesc(0, &colorDesc))) return false;
+	if (!loggedSSRDepth) {
+		LOG_INFO("SSR: depth format=%u size=%ux%u scene=%ux%u", (unsigned)depthDesc.Format, depthDesc.Width, depthDesc.Height, colorDesc.Width, colorDesc.Height);
+		loggedSSRDepth = true;
 	}
+	if (depthDesc.Format != D3DFMT_R32F && depthDesc.Format != D3DFMT_A16B16G16R16F && depthDesc.Format != D3DFMT_A32B32G32R32F) return false;
+	if (depthDesc.Width != colorDesc.Width || depthDesc.Height != colorDesc.Height) return false;
 	ssrDepth = candidate;
 	if (!loggedSSRDepth) {
 		LOG_INFO("SSR: captured R32F scene depth (%u x %u).", depthDesc.Width, depthDesc.Height);
