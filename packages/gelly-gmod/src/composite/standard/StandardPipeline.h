@@ -67,6 +67,8 @@ private:
 
 	std::optional<StandardTextures> textures;
 	ComPtr<IDirect3DTexture9> backBuffer;
+	ComPtr<IDirect3DTexture9> ssrDepth;
+	bool loggedSSRDepth = false;
 	ComPtr<IDirect3DVertexBuffer9> ndcQuad;
 	ComPtr<IDirect3DPixelShader9> compositeShader;
 	ComPtr<IDirect3DPixelShader9> compositeFoamShader;
@@ -119,6 +121,7 @@ public:
 	void SetFluidMaterial(const PipelineFluidMaterial &material) override;
 
 	void Composite() override;
+	bool CaptureSSRDepth() override;
 	void CompositeFoam(bool writeDepth);
 
 	void Render() override;
