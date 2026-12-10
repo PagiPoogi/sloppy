@@ -22,6 +22,7 @@ sampler2D backbufferTex : register(s2);
 sampler2D thicknessTex : register(s3);
 samplerCUBE cubemapTex : register(s4);
 sampler2D absorptionTex : register(s5);
+sampler2D sceneDepthTex : register(s6);
 
 float4 eyePos : register(c0);
 float4 refractAndCubemapStrength : register(c1);
@@ -41,6 +42,7 @@ float4 sunDir : register(c21);
 float4 lightScaling : register(c22);
 float4x4 invViewProjMatrix : register(c23);
 float2 whitewaterSettings : register(c27);
+float4 ssrParams : register(c28);
 
 #define enableWhitewater whitewaterSettings.x
 #define whitewaterStrength whitewaterSettings.y
@@ -107,6 +109,64 @@ float3 SampleTransmissionNoAbsorption(in float2 tex, in float thickness, in floa
 	return tex2D(backbufferTex, uv).xyz;
 }
 
+// Source's color depth is projection-space W divided by 4000.
+bool ProjectSSR(float3 p, out float2 uv, out float rayDepth) {
+    float4 clip = mul(viewProjMatrix, float4(p, 1.f));
+    rayDepth = clip.w;
+    uv = float2(0.5f, 0.5f) + clip.xy / max(clip.w, 0.001f) * float2(0.5f, -0.5f);
+    return clip.w > 0.001f && all(uv > 0.f) && all(uv < 1.f);
+}
+
+float4 TraceSSR(float3 position, float3 normal, float3 direction) {
+    float3 origin = position + normal * 1.5f;
+    float previousT = 0.f;
+    float t = 2.f;
+    bool hasFront = false;
+    [loop]
+    for (int i = 0; i < 32; ++i) {
+        float2 uv;
+        float rayDepth;
+        if (!ProjectSSR(origin + direction * t, uv, rayDepth)) break;
+        float sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * 4000.f;
+        if (sceneDepth > 0.01f && sceneDepth < 3999.f) {
+            float delta = rayDepth - sceneDepth;
+            if (delta < 0.f) {
+                hasFront = true;
+            } else if (hasFront) {
+                float lo = previousT;
+                float hi = t;
+                [loop]
+                for (int j = 0; j < 5; ++j) {
+                    float mid = (lo + hi) * 0.5f;
+                    float2 midUV;
+                    float midDepth;
+                    if (!ProjectSSR(origin + direction * mid, midUV, midDepth)) break;
+                    float d = tex2Dlod(sceneDepthTex, float4(midUV, 0.f, 0.f)).r * 4000.f;
+                    if (d > 0.01f && d < 3999.f && midDepth >= d) hi = mid;
+                    else lo = mid;
+                }
+                if (!ProjectSSR(origin + direction * hi, uv, rayDepth)) break;
+                sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * 4000.f;
+                delta = rayDepth - sceneDepth;
+                // Reject false hits behind depth discontinuities.
+                if (sceneDepth > 0.01f && sceneDepth < 3999.f && delta >= 0.f && delta < 8.f) {
+                    float2 edge = min(uv, 1.f - uv);
+                    float confidence = saturate(min(edge.x, edge.y) * 12.f);
+                    confidence *= 1.f - saturate(hi / 900.f);
+                    return float4(tex2Dlod(backbufferTex, float4(uv, 0.f, 0.f)).rgb, confidence);
+                }
+                break;
+            }
+        } else {
+            hasFront = false;
+        }
+        previousT = t;
+        t += max(3.f, t * 0.17f);
+        if (t > 900.f) break;
+    }
+    return float4(0.f, 0.f, 0.f, 0.f);
+}
+
 #define UNDERWATER_DEPTH_MINIMUM 0.7f
 float4 Shade(VS_INPUT input, float projectedDepth) {
     if (projectedDepth <= UNDERWATER_DEPTH_MINIMUM) {
@@ -133,6 +193,11 @@ float4 Shade(VS_INPUT input, float projectedDepth) {
 
     float3 specular = texCUBE(cubemapTex, reflectionDir).xyz;
 	specular *= CUBEMAP_SCALE;
+    [branch]
+    if (ssrParams.x > 0.5f && material.r_st_ior.x < 0.95f) {
+        float4 hit = TraceSSR(position, normalize(normal), normalize(reflectionDir));
+        specular = lerp(specular, hit.rgb, hit.a * (1.f - saturate(material.r_st_ior.x)));
+    }
 	specular += ComputeSpecularRadianceFromLights(position, normal, eyePos.xyz);
 	
     float3 diffuseIrradiance = SampleAmbientCube(ambientCube, normal);
