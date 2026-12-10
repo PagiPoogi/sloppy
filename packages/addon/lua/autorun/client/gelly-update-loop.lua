@@ -1,6 +1,8 @@
 local logging = include("gelly/logging.lua")
 local ssrEnabled = CreateClientConVar("gelly_ssr", "0", true, false, "Experimental Gelly screen-space reflections", 0, 1)
 local ssrDepthPreview = CreateClientConVar("gelly_ssr_depth_preview", "0", false, false, "Preview Gelly SSR scene depth", 0, 1)
+-- Request the floating point depth target before the engine creates it.
+local ssrDepthTarget = GetRenderTargetEx("_rt_resolvedfullframedepth", 1, 1, RT_SIZE_FULL_FRAME_BUFFER, MATERIAL_RT_DEPTH_SHARED, bit.bor(4, 8, 256, 512), 0, IMAGE_FORMAT_R32F)
 local lastDepthRequest = -1
 local lastCaptureSuccess = nil
 
@@ -110,7 +112,7 @@ hook.Add("GellyLoaded", "gelly.update-loop", function()
 		envballsModel:SetNoDraw(true)
 
 		gelly.EndRendering()
-		if ssrEnabled:GetBool() and lastDepthRequest == FrameNumber() and gelly.CaptureSSRDepth then
+		if ssrEnabled:GetBool() and gelly.CaptureSSRDepth then
 			local depth = render.GetResolvedFullFrameDepth()
 			if depth and not depth:IsError() then
 				render.PushRenderTarget(depth)
