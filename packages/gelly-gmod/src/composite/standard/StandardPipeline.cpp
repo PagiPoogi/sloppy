@@ -363,6 +363,7 @@ StandardPipeline::CreatePipelineLocalResources(
 	unsigned int height,
 	float scale
 ) {
+	ssrDepth.Reset();
 	gellyResources = gelly;
 	gmodResources = gmod;
 
@@ -390,6 +391,33 @@ PipelineConfig StandardPipeline::GetConfig() const { return config; }
 
 void StandardPipeline::SetFluidMaterial(const PipelineFluidMaterial &material) {
 	fluidMaterial = material;
+}
+
+// Lua temporarily binds the engine's resolved depth texture as RT0.
+// Obtain its parent texture without copying it or touching the depth stencil.
+bool StandardPipeline::CaptureSSRDepth() {
+	ssrDepth.Reset();
+	auto &device = gmodResources.device;
+	ComPtr<IDirect3DSurface9> surface;
+	ComPtr<IDirect3DTexture9> candidate;
+	if (!device || !backBuffer ||
+		FAILED(device->GetRenderTarget(0, surface.GetAddressOf())) ||
+		FAILED(surface->GetContainer(IID_PPV_ARGS(candidate.GetAddressOf())))) {
+		return false;
+	}
+	D3DSURFACE_DESC depthDesc{}, colorDesc{};
+	if (FAILED(candidate->GetLevelDesc(0, &depthDesc)) ||
+		FAILED(backBuffer->GetLevelDesc(0, &colorDesc)) ||
+		depthDesc.Format != D3DFMT_R32F ||
+		depthDesc.Width != colorDesc.Width || depthDesc.Height != colorDesc.Height) {
+		return false;
+	}
+	ssrDepth = candidate;
+	if (!loggedSSRDepth) {
+		LOG_INFO("SSR: captured R32F scene depth (%u x %u).", depthDesc.Width, depthDesc.Height);
+		loggedSSRDepth = true;
+	}
+	return true;
 }
 
 void StandardPipeline::Composite() {
@@ -423,6 +451,21 @@ void StandardPipeline::Composite() {
 	device->SetTexture(4, GetCubemap());
 	device->SetTexture(5, textures->gmodTextures.albedo.Get());
 
+	// Sample the captured color-depth texture only after Lua restored RT0.
+	ComPtr<IDirect3DSurface9> currentRT, depthRT;
+	bool hasSSRDepth = ssrDepth &&
+		SUCCEEDED(device->GetRenderTarget(0, currentRT.GetAddressOf())) &&
+		SUCCEEDED(ssrDepth->GetSurfaceLevel(0, depthRT.GetAddressOf())) &&
+		currentRT.Get() != depthRT.Get();
+	SetCompositeSamplerState(6, D3DTEXF_POINT);
+	device->SetSamplerState(6, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+	device->SetSamplerState(6, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+	device->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+	hasSSRDepth = hasSSRDepth && SUCCEEDED(device->SetTexture(6, ssrDepth.Get()));
+	if (!hasSSRDepth) device->SetTexture(6, nullptr);
+	const float ssrParams[4] = {hasSSRDepth ? 1.f : 0.f, 0.f, 0.f, 0.f};
+	device->SetPixelShaderConstantF(28, ssrParams, 1);
+
 	device->SetStreamSource(0, ndcQuad.Get(), 0, sizeof(NDCVertex));
 	device->SetFVF(D3DFVF_XYZW | D3DFVF_TEX1);
 
@@ -445,6 +488,7 @@ void StandardPipeline::Composite() {
 	device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
 
 	stateBlock->Apply();
+	ssrDepth.Reset();
 
 	if (IsWhitewaterEnabled()) {
 		// Then we composite foam again so that the foam's alpha blend includes
