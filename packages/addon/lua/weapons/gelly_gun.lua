@@ -61,6 +61,7 @@ function SWEP:GetForcefieldDistance()
 end
 
 function SWEP:OnGrabberKeyPressed()
+	if not gelly or not gellyx then return end
 	if self.Forcefield then
 		surface.PlaySound("buttons/button10.wav")
 		self.Forcefield:Remove()
@@ -81,6 +82,7 @@ function SWEP:OnGrabberKeyPressed()
 end
 
 function SWEP:OnGrabberThink()
+	if not gelly or not gellyx then return end
 	if not self.Forcefield then
 		return
 	end
@@ -114,7 +116,8 @@ function SWEP:PrimaryAttack()
 		self:CallOnClient("PrimaryAttack")
 		return
 	end
-	---@type Player
+
+	if not gelly or not gellyx then return end	---@type Player
 	local owner = self:GetOwner()
 
 	gellyx.emitters.Cube({
@@ -134,6 +137,7 @@ function SWEP:SecondaryAttack()
 		return
 	end
 
+	if not gelly or not gellyx then return end
 	local owner = self:GetOwner()
 	gellyx.emitters.Cube({
 		center = owner:GetShootPos() + owner:GetAimVector() * gellyx.settings.get("gelly_gun_distance"):GetFloat(),
@@ -165,6 +169,7 @@ function SWEP:CreateCrosshairColorFromActivePreset()
 end
 
 function SWEP:DoDrawCrosshair(x, y)
+	if not gelly or not gellyx then return end
 	surface.DrawCircle(
 		x,
 		y,
@@ -196,6 +201,7 @@ if CLIENT then
 end
 
 function SWEP:ViewModelDrawn(vm)
+	if not gelly or not gellyx then return end
 	-- draw some 3D status indicators on the viewmodel
 	-- top left corner
 	local muzzleOrigin = vm:GetAttachment(vm:LookupAttachment("muzzle")).Pos
@@ -287,6 +293,7 @@ function SWEP:Think()
 end
 
 function SWEP:CreateMenu()
+	if not gelly or not gellyx then return end
 	if GELLY_GUN_MENU then
 		return
 	end
@@ -295,6 +302,7 @@ function SWEP:CreateMenu()
 end
 
 function SWEP:CreateTimeSlider()
+	if not gelly or not gellyx then return end
 	if GELLY_GUN_TIME_SLIDER then
 		return
 	end
