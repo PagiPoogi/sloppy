@@ -1,9 +1,9 @@
-name: Gelly compatibility build
-run-name: Gelly compatibility build
+name: Gelly experimental SSR build
+run-name: Gelly experimental SSR build
 on:
     push:
         branches:
-            - gmod-2026-compatibility
+            - experimental-ssr
     workflow_dispatch:
 
 jobs:
