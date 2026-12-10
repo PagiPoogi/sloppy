@@ -1,24 +1,24 @@
-name: Create Production Releases
-run-name: Create Production Releases
+name: Gelly compatibility build
+run-name: Gelly compatibility build
 on:
     push:
         branches:
-            - master
+            - gmod-2026-compatibility
+    workflow_dispatch:
 
 jobs:
     make-gelly-artifacts:
-        runs-on: windows-latest
+        runs-on: windows-2022
         env:
             SCCACHE_GHA_ENABLED: "on"
         strategy:
             matrix:
                 presets: [
-                    { configure: "gelly-gmod-relwithdebinfo", build: "Gelly-GMod-RelWithDebInfo" },
                     { configure: "gelly-gmod-release", build: "Gelly-GMod-Release" }
                 ]
         steps:
             -   name: Checkout latest Gelly
-                uses: actions/checkout@v3
+                uses: actions/checkout@v4
                 with:
                     submodules: false
 
@@ -75,42 +75,3 @@ jobs:
                 with:
                     name: ${{ matrix.presets.configure }}-x64
                     path: release
-    make-release:
-        runs-on: windows-latest
-        needs: make-gelly-artifacts
-        permissions:
-            contents: write
-        steps:
-            -   name: Download artifacts
-                uses: actions/download-artifact@v4
-                with:
-                    path: artifacts # When we don't specify a name, it'll download all artifacts we generated
-
-            -   name: Zip artifacts
-                run: |
-                    Get-ChildItem -Path artifacts -Directory | ForEach-Object {
-                        Compress-Archive -Path $_.FullName -DestinationPath "$($_.Name).zip"
-                    }
-
-            -   name: Get changelog
-                uses: actions/checkout@v4
-                with:
-                    path: changelog
-                    sparse-checkout: 'CHANGELOG.md'
-                    sparse-checkout-cone-mode: false
-
-            -   name: Parse changelog
-                id: parse-changelog
-                uses: mindsers/changelog-reader-action@v2
-                with:
-                    validation_level: warn
-                    path: changelog/CHANGELOG.md
-
-            -   name: Create release
-                uses: softprops/action-gh-release@v2
-                with:
-                    files: |
-                        *.zip
-                    name: ${{ steps.parse-changelog.outputs.version }}
-                    body: ${{ steps.parse-changelog.outputs.changes }}
-                    tag_name: ${{ steps.parse-changelog.outputs.version }}
