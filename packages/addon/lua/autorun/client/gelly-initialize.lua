@@ -1,9 +1,9 @@
 local showPopup = include("gelly/ui/show-popup.lua")
 include("gelly/ui/welcome-screen.lua")
 
-local GELLY_MISSING_TITLE = "Gelly Missing"
+local GELLY_MISSING_TITLE = "Gelly initialization failed"
 local GELLY_MISSING_CONTENT =
-"The binary module for gelly-gmod is missing, or can't be loaded. Please check your installation."
+"Gelly could not load or initialize its native module. Check the console and gelly log for the actual error."
 
 local GELLY_MAP_TITLE = "Failed to parse map"
 local GELLY_MAP_CONTENT =
@@ -43,7 +43,7 @@ hook.Add("PostRender", "gelly.load-gelly", function()
 
 	if not isGellyLoaded then
 		showPopup(GELLY_MISSING_TITLE, GELLY_MISSING_CONTENT)
-		ErrorNoHalt(errorMessage)
+		ErrorNoHalt(tostring(errorMessage))
 		return
 	end
 
@@ -64,5 +64,5 @@ hook.Add("PostRender", "gelly.load-gelly", function()
 end)
 
 hook.Add("PreCleanupMap", "gelly.cleanup", function()
-	gelly.Reset()
+	if gelly and gelly.Reset then gelly.Reset() end
 end)
