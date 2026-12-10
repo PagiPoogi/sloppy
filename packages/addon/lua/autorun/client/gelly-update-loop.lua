@@ -1,4 +1,9 @@
 local logging = include("gelly/logging.lua")
+local ssrEnabled = CreateClientConVar("gelly_ssr", "0", true, false, "Experimental Gelly screen-space reflections", 0, 1)
+local ssrDepthPreview = CreateClientConVar("gelly_ssr_depth_preview", "0", false, false, "Preview Gelly SSR scene depth", 0, 1)
+local lastDepthRequest = -1
+local lastCaptureSuccess = nil
+
 local ENVBALLS_MODEL_PATH = "models/shadertest/envballs.mdl"
 
 GELLY_SIM_TIMESCALE = 10
@@ -14,6 +19,20 @@ local function isGellyActive()
 end
 
 hook.Add("GellyLoaded", "gelly.update-loop", function()
+	-- GMod renders its own color-encoded scene depth before the main opaque pass.
+	hook.Add("NeedsDepthPass", "gelly.ssr.depth", function()
+		if ssrDepthPreview:GetBool() or (ssrEnabled:GetBool() and isGellyActive()) then
+			lastDepthRequest = FrameNumber()
+			return true
+		end
+	end)
+
+	hook.Add("RenderScreenspaceEffects", "gelly.ssr.preview", function()
+		if ssrDepthPreview:GetBool() then
+			render.DrawTextureToScreen(render.GetResolvedFullFrameDepth())
+		end
+	end)
+
 	-- forces the engine to compute cubemaps for us
 	local envballsModel = ClientsideModel(ENVBALLS_MODEL_PATH)
 
@@ -76,7 +95,8 @@ hook.Add("GellyLoaded", "gelly.update-loop", function()
 		end
 	end)
 
-	hook.Add("PostDrawOpaqueRenderables", "gelly.composite", function()
+	hook.Add("PostDrawOpaqueRenderables", "gelly.composite", function(drawingDepth, drawingSkybox, drawing3DSkybox)
+		if drawingDepth or drawingSkybox or drawing3DSkybox then return end
 		if not isGellyActive() then
 			envballsModel:SetPos(Vector(0, 0, -1e5))
 			return
@@ -90,6 +110,20 @@ hook.Add("GellyLoaded", "gelly.update-loop", function()
 		envballsModel:SetNoDraw(true)
 
 		gelly.EndRendering()
+		if ssrEnabled:GetBool() and lastDepthRequest == FrameNumber() and gelly.CaptureSSRDepth then
+			local depth = render.GetResolvedFullFrameDepth()
+			if depth and not depth:IsError() then
+				render.PushRenderTarget(depth)
+				local ok, captured = pcall(gelly.CaptureSSRDepth)
+				render.PopRenderTarget()
+				local success = ok and captured == true
+				if success ~= lastCaptureSuccess then
+					print("[Gelly SSR] Scene depth capture: " .. (success and "OK" or "failed; using cubemaps"))
+					lastCaptureSuccess = success
+				end
+			end
+		end
+
 		gelly.Composite()
 	end)
 end)
