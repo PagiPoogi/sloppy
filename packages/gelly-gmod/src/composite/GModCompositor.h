@@ -37,6 +37,7 @@ public:
 	void SetFluidMaterial(const PipelineFluidMaterial &material);
 
 	void Composite();
+	bool CaptureSSRDepth() { return pipeline && pipeline->CaptureSSRDepth(); }
 	void StartRendering();
 	void EndRendering();
 
