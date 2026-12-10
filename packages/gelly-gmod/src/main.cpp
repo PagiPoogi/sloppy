@@ -256,6 +256,11 @@ LUA_FUNCTION(gelly_EndRendering) {
 	return 0;
 }
 
+LUA_FUNCTION(gelly_CaptureSSRDepth) {
+	LUA->PushBool(compositor && compositor->CaptureSSRDepth());
+	return 1;
+}
+
 LUA_FUNCTION(gelly_Composite) {
 	START_GELLY_EXCEPTIONS()
 	compositor->Composite();
@@ -1143,6 +1148,7 @@ extern "C" __declspec(dllexport) int gmod13_open(lua_State *L) {
 	DEFINE_LUA_FUNC(gelly, StartRendering);
 	DEFINE_LUA_FUNC(gelly, EndRendering);
 	DEFINE_LUA_FUNC(gelly, Composite);
+	DEFINE_LUA_FUNC(gelly, CaptureSSRDepth);
 	DEFINE_LUA_FUNC(gelly, BeginTick);
 	DEFINE_LUA_FUNC(gelly, EndTick);
 	DEFINE_LUA_FUNC(gelly, GetStatus);
