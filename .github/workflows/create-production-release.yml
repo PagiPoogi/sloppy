@@ -75,3 +75,5 @@ jobs:
                 with:
                     name: ${{ matrix.presets.configure }}-x64
                     path: release
+
+# Trigger compatibility build after Actions was enabled.
