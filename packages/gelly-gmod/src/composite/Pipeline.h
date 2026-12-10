@@ -77,6 +77,7 @@ public:
 	 * Called during opaque rendering to composite and shade the Gelly frame.
 	 */
 	virtual void Composite() = 0;
+	virtual bool CaptureSSRDepth() { return false; }
 
 	/**
 	 * Called when the pipeline should render the Gelly frame.
