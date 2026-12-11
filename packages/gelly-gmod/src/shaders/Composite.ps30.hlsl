@@ -118,12 +118,13 @@ bool ProjectSSR(float3 p, out float2 uv, out float rayDepth) {
 }
 
 float4 TraceSSR(float3 position, float3 normal, float3 direction) {
-    float3 origin = position + normal * 1.5f;
+    // Offset along the eye-facing surface normal to avoid self-intersections.
+    float3 origin = position + normal * 0.25f;
     float previousT = 0.f;
-    float t = 2.f;
+    float t = 0.5f;
     bool hasFront = false;
     [loop]
-    for (int i = 0; i < 32; ++i) {
+    for (int i = 0; i < 96; ++i) {
         float2 uv;
         float rayDepth;
         if (!ProjectSSR(origin + direction * t, uv, rayDepth)) break;
@@ -132,11 +133,12 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
             float delta = rayDepth - sceneDepth;
             if (delta < 0.f) {
                 hasFront = true;
+                previousT = t;
             } else if (hasFront) {
                 float lo = previousT;
                 float hi = t;
                 [loop]
-                for (int j = 0; j < 5; ++j) {
+                for (int j = 0; j < 8; ++j) {
                     float mid = (lo + hi) * 0.5f;
                     float2 midUV;
                     float midDepth;
@@ -148,21 +150,21 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
                 if (!ProjectSSR(origin + direction * hi, uv, rayDepth)) break;
                 sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * ssrParams.z;
                 delta = rayDepth - sceneDepth;
-                // Reject false hits behind depth discontinuities.
-                if (sceneDepth > 0.01f && sceneDepth < ssrParams.z - 1.f && delta >= 0.f && delta < 8.f) {
+                float tolerance = clamp(sceneDepth * 0.025f, 4.f, 24.f);
+                if (sceneDepth > 0.01f && sceneDepth < ssrParams.z - 1.f && delta >= -0.5f && delta < tolerance) {
                     float2 edge = min(uv, 1.f - uv);
                     float confidence = saturate(min(edge.x, edge.y) * 12.f);
-                    confidence *= 1.f - saturate(hi / 900.f);
+                    confidence *= 1.f - saturate(hi / 1200.f);
                     return float4(tex2Dlod(backbufferTex, float4(uv, 0.f, 0.f)).rgb, confidence);
                 }
-                break;
+                // A depth discontinuity is not necessarily the end of the ray.
+                hasFront = false;
             }
         } else {
             hasFront = false;
         }
-        previousT = t;
-        t += max(3.f, t * 0.17f);
-        if (t > 900.f) break;
+        t += clamp(t * 0.10f, 1.f, 24.f);
+        if (t > 1200.f) break;
     }
     return float4(0.f, 0.f, 0.f, 0.f);
 }
@@ -205,7 +207,9 @@ float4 Shade(VS_INPUT input, float projectedDepth) {
     [branch]
     if (ssrParams.y > 0.5f && ssrParams.x < 0.5f) return float4(1, 0, 1, 1);
     if (ssrParams.x > 0.5f && (material.r_st_ior.x < 0.95f || ssrParams.y > 0.5f)) {
-        float4 hit = TraceSSR(position, normalize(normal), normalize(reflect(-eyeDir, normalize(normal))));
+        float3 rayNormal = normalize(normal);
+        if (dot(rayNormal, eyeDir) < 0.f) rayNormal = -rayNormal;
+        float4 hit = TraceSSR(position, rayNormal, normalize(reflect(-eyeDir, rayNormal)));
         if (ssrParams.y > 1.5f) return float4(hit.rgb, 1);
         if (ssrParams.y > 0.5f) return float4(1.f - hit.a, hit.a, 0, 1);
         specular = lerp(specular, hit.rgb, hit.a * (1.f - saturate(material.r_st_ior.x)));
