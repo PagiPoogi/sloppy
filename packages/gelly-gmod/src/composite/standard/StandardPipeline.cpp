@@ -395,7 +395,9 @@ void StandardPipeline::SetFluidMaterial(const PipelineFluidMaterial &material) {
 
 // Lua temporarily binds the engine's resolved depth texture as RT0.
 // Obtain its parent texture without copying it or touching the depth stencil.
-bool StandardPipeline::CaptureSSRDepth() {
+bool StandardPipeline::CaptureSSRDepth(float debugMode, float depthScale) {
+	ssrDebugMode = debugMode;
+	ssrDepthScale = depthScale;
 	ssrDepth.Reset();
 	auto &device = gmodResources.device;
 	ComPtr<IDirect3DSurface9> surface;
@@ -464,7 +466,7 @@ void StandardPipeline::Composite() {
 	device->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
 	hasSSRDepth = hasSSRDepth && SUCCEEDED(device->SetTexture(6, ssrDepth.Get()));
 	if (!hasSSRDepth) device->SetTexture(6, nullptr);
-	const float ssrParams[4] = {hasSSRDepth ? 1.f : 0.f, 0.f, 0.f, 0.f};
+	const float ssrParams[4] = {hasSSRDepth ? 1.f : 0.f, ssrDebugMode, ssrDepthScale, 0.f};
 	device->SetPixelShaderConstantF(28, ssrParams, 1);
 
 	device->SetStreamSource(0, ndcQuad.Get(), 0, sizeof(NDCVertex));
@@ -490,6 +492,7 @@ void StandardPipeline::Composite() {
 
 	stateBlock->Apply();
 	ssrDepth.Reset();
+	ssrDebugMode = 0.f;
 
 	if (IsWhitewaterEnabled()) {
 		// Then we composite foam again so that the foam's alpha blend includes
