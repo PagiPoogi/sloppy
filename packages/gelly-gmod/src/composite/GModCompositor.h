@@ -37,7 +37,7 @@ public:
 	void SetFluidMaterial(const PipelineFluidMaterial &material);
 
 	void Composite();
-	bool CaptureSSRDepth() { return pipeline && pipeline->CaptureSSRDepth(); }
+	bool CaptureSSRDepth(float debugMode, float depthScale) { return pipeline && pipeline->CaptureSSRDepth(debugMode, depthScale); }
 	void StartRendering();
 	void EndRendering();
 
