@@ -127,8 +127,8 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
         float2 uv;
         float rayDepth;
         if (!ProjectSSR(origin + direction * t, uv, rayDepth)) break;
-        float sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * 4000.f;
-        if (sceneDepth > 0.01f && sceneDepth < 3999.f) {
+        float sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * ssrParams.z;
+        if (sceneDepth > 0.01f && sceneDepth < ssrParams.z - 1.f) {
             float delta = rayDepth - sceneDepth;
             if (delta < 0.f) {
                 hasFront = true;
@@ -141,15 +141,15 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
                     float2 midUV;
                     float midDepth;
                     if (!ProjectSSR(origin + direction * mid, midUV, midDepth)) break;
-                    float d = tex2Dlod(sceneDepthTex, float4(midUV, 0.f, 0.f)).r * 4000.f;
-                    if (d > 0.01f && d < 3999.f && midDepth >= d) hi = mid;
+                    float d = tex2Dlod(sceneDepthTex, float4(midUV, 0.f, 0.f)).r * ssrParams.z;
+                    if (d > 0.01f && d < ssrParams.z - 1.f && midDepth >= d) hi = mid;
                     else lo = mid;
                 }
                 if (!ProjectSSR(origin + direction * hi, uv, rayDepth)) break;
-                sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * 4000.f;
+                sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * ssrParams.z;
                 delta = rayDepth - sceneDepth;
                 // Reject false hits behind depth discontinuities.
-                if (sceneDepth > 0.01f && sceneDepth < 3999.f && delta >= 0.f && delta < 8.f) {
+                if (sceneDepth > 0.01f && sceneDepth < ssrParams.z - 1.f && delta >= 0.f && delta < 8.f) {
                     float2 edge = min(uv, 1.f - uv);
                     float confidence = saturate(min(edge.x, edge.y) * 12.f);
                     confidence *= 1.f - saturate(hi / 900.f);
@@ -169,7 +169,16 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
 
 #define UNDERWATER_DEPTH_MINIMUM 0.7f
 float4 Shade(VS_INPUT input, float projectedDepth) {
-    if (projectedDepth <= UNDERWATER_DEPTH_MINIMUM) {
+    if (ssrParams.y > 2.5f) {
+        if (ssrParams.x < 0.5f) return float4(1, 0, 1, 1);
+        float3 p = WorldPosFromDepth(input.Tex, projectedDepth);
+        float w = mul(viewProjMatrix, float4(p, 1.f)).w;
+        float scene = tex2Dlod(sceneDepthTex, float4(input.Tex, 0.f, 0.f)).r * ssrParams.z;
+        // Green: scene lies behind fluid. Red: scene appears in front.
+        float delta = scene - w;
+        return float4(saturate(-delta / 64.f), saturate(delta / 64.f), saturate(scene / ssrParams.z), 1);
+    }
+    if (projectedDepth <= UNDERWATER_DEPTH_MINIMUM && ssrParams.y < 0.5f) {
         float thickness = tex2D(thicknessTex, input.Tex).x;
         float3 absorption = ComputeAbsorption(NormalizeAbsorption(tex2D(absorptionTex, input.Tex).xyz, thickness), thickness);
         float3 transmission = tex2D(backbufferTex, input.Tex).xyz;
@@ -194,8 +203,11 @@ float4 Shade(VS_INPUT input, float projectedDepth) {
     float3 specular = texCUBE(cubemapTex, reflectionDir).xyz;
 	specular *= CUBEMAP_SCALE;
     [branch]
-    if (ssrParams.x > 0.5f && material.r_st_ior.x < 0.95f) {
-        float4 hit = TraceSSR(position, normalize(normal), normalize(reflectionDir));
+    if (ssrParams.y > 0.5f && ssrParams.x < 0.5f) return float4(1, 0, 1, 1);
+    if (ssrParams.x > 0.5f && (material.r_st_ior.x < 0.95f || ssrParams.y > 0.5f)) {
+        float4 hit = TraceSSR(position, normalize(normal), normalize(reflect(-eyeDir, normalize(normal))));
+        if (ssrParams.y > 1.5f) return float4(hit.rgb, 1);
+        if (ssrParams.y > 0.5f) return float4(1.f - hit.a, hit.a, 0, 1);
         specular = lerp(specular, hit.rgb, hit.a * (1.f - saturate(material.r_st_ior.x)));
     }
 	specular += ComputeSpecularRadianceFromLights(position, normal, eyePos.xyz);
