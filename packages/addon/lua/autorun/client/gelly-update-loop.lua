@@ -1,6 +1,8 @@
 local logging = include("gelly/logging.lua")
 local ssrEnabled = CreateClientConVar("gelly_ssr", "0", true, false, "Experimental Gelly screen-space reflections", 0, 1)
 local ssrDepthPreview = CreateClientConVar("gelly_ssr_depth_preview", "0", false, false, "Preview Gelly SSR scene depth", 0, 1)
+local ssrDebug = CreateClientConVar("gelly_ssr_debug", "0", false, false, "SSR debug: 1=hits, 2=raw reflections, 3=depth agreement", 0, 3)
+local ssrDepthScale = CreateClientConVar("gelly_ssr_depth_scale", "4000", true, false, "Scene depth decoding scale", 1, 32768)
 local lastDepthRequest = -1
 local lastCaptureSuccess = nil
 
@@ -117,7 +119,7 @@ hook.Add("GellyLoaded", "gelly.update-loop", function()
 				if not depth or depth:IsError() then return false end
 				render.PushRenderTarget(depth)
 				pushed = true
-				return gelly.CaptureSSRDepth()
+				return gelly.CaptureSSRDepth(ssrDebug:GetInt(), ssrDepthScale:GetFloat())
 			end)
 			if pushed then render.PopRenderTarget() end
 			local success = ok and captured == true
