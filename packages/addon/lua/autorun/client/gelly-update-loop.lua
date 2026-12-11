@@ -1,8 +1,6 @@
 local logging = include("gelly/logging.lua")
 local ssrEnabled = CreateClientConVar("gelly_ssr", "0", true, false, "Experimental Gelly screen-space reflections", 0, 1)
 local ssrDepthPreview = CreateClientConVar("gelly_ssr_depth_preview", "0", false, false, "Preview Gelly SSR scene depth", 0, 1)
--- Request the floating point depth target before the engine creates it.
-local ssrDepthTarget = GetRenderTargetEx("_rt_resolvedfullframedepth", 1, 1, RT_SIZE_FULL_FRAME_BUFFER, MATERIAL_RT_DEPTH_SHARED, bit.bor(4, 8, 256, 512), 0, IMAGE_FORMAT_R32F)
 local lastDepthRequest = -1
 local lastCaptureSuccess = nil
 
@@ -113,16 +111,19 @@ hook.Add("GellyLoaded", "gelly.update-loop", function()
 
 		gelly.EndRendering()
 		if ssrEnabled:GetBool() and gelly.CaptureSSRDepth then
-			local depth = render.GetResolvedFullFrameDepth()
-			if depth and not depth:IsError() then
+			local pushed = false
+			local ok, captured = pcall(function()
+				local depth = render.GetResolvedFullFrameDepth()
+				if not depth or depth:IsError() then return false end
 				render.PushRenderTarget(depth)
-				local ok, captured = pcall(gelly.CaptureSSRDepth)
-				render.PopRenderTarget()
-				local success = ok and captured == true
-				if success ~= lastCaptureSuccess then
-					print("[Gelly SSR] Scene depth capture: " .. (success and "OK" or "failed; using cubemaps"))
-					lastCaptureSuccess = success
-				end
+				pushed = true
+				return gelly.CaptureSSRDepth()
+			end)
+			if pushed then render.PopRenderTarget() end
+			local success = ok and captured == true
+			if success ~= lastCaptureSuccess then
+				print("[Gelly SSR] Scene depth capture: " .. (success and "OK" or tostring(captured)))
+				lastCaptureSuccess = success
 			end
 		end
 
