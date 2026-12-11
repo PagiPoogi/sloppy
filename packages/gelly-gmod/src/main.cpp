@@ -257,7 +257,9 @@ LUA_FUNCTION(gelly_EndRendering) {
 }
 
 LUA_FUNCTION(gelly_CaptureSSRDepth) {
-	LUA->PushBool(compositor && compositor->CaptureSSRDepth());
+	const float debugMode = LUA->Top() >= 1 ? static_cast<float>(LUA->GetNumber(1)) : 0.f;
+	const float depthScale = LUA->Top() >= 2 ? static_cast<float>(LUA->GetNumber(2)) : 4000.f;
+	LUA->PushBool(compositor && compositor->CaptureSSRDepth(debugMode, depthScale));
 	return 1;
 }
 
