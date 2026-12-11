@@ -123,18 +123,24 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
     float previousT = 0.f;
     float t = 0.5f;
     bool hasFront = false;
+    bool validDepth = false;
+    bool crossed = false;
+    bool projected = false;
     [loop]
     for (int i = 0; i < 96; ++i) {
         float2 uv;
         float rayDepth;
         if (!ProjectSSR(origin + direction * t, uv, rayDepth)) break;
+        projected = true;
         float sceneDepth = tex2Dlod(sceneDepthTex, float4(uv, 0.f, 0.f)).r * ssrParams.z;
         if (sceneDepth > 0.01f && sceneDepth < ssrParams.z - 1.f) {
+            validDepth = true;
             float delta = rayDepth - sceneDepth;
             if (delta < 0.f) {
                 hasFront = true;
                 previousT = t;
             } else if (hasFront) {
+                crossed = true;
                 float lo = previousT;
                 float hi = t;
                 [loop]
@@ -166,12 +172,22 @@ float4 TraceSSR(float3 position, float3 normal, float3 direction) {
         t += clamp(t * 0.10f, 1.f, 24.f);
         if (t > 1200.f) break;
     }
+    if (ssrParams.y > 4.5f) return float4(!projected ? 1.f : 0.f, crossed ? 1.f : 0.f, validDepth ? 1.f : 0.f, 0.f);
     return float4(0.f, 0.f, 0.f, 0.f);
 }
 
 #define UNDERWATER_DEPTH_MINIMUM 0.7f
 float4 Shade(VS_INPUT input, float projectedDepth) {
-    if (ssrParams.y > 2.5f) {
+    if (ssrParams.y > 3.5f && ssrParams.y < 4.5f) {
+        if (ssrParams.x < 0.5f) return float4(1,0,1,1);
+        float3 p = WorldPosFromDepth(input.Tex, projectedDepth);
+        float2 uv;
+        float w;
+        if (!ProjectSSR(p, uv, w)) return float4(1,0,0,1);
+        float error = length(uv - input.Tex);
+        return float4(saturate(error * 100.f), 1.f - saturate(error * 100.f), 0, 1);
+    }
+    if (ssrParams.y > 2.5f && ssrParams.y < 3.5f) {
         if (ssrParams.x < 0.5f) return float4(1, 0, 1, 1);
         float3 p = WorldPosFromDepth(input.Tex, projectedDepth);
         float w = mul(viewProjMatrix, float4(p, 1.f)).w;
@@ -210,6 +226,7 @@ float4 Shade(VS_INPUT input, float projectedDepth) {
         float3 rayNormal = normalize(normal);
         if (dot(rayNormal, eyeDir) < 0.f) rayNormal = -rayNormal;
         float4 hit = TraceSSR(position, rayNormal, normalize(reflect(-eyeDir, rayNormal)));
+        if (ssrParams.y > 4.5f) return hit.a > 0.f ? float4(0,1,0,1) : float4(hit.rgb,1);
         if (ssrParams.y > 1.5f) return float4(hit.rgb, 1);
         if (ssrParams.y > 0.5f) return float4(1.f - hit.a, hit.a, 0, 1);
         specular = lerp(specular, hit.rgb, hit.a * (1.f - saturate(material.r_st_ior.x)));
